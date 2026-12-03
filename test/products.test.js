@@ -34,6 +34,46 @@ test("validates and cleans editable technical product details", () => {
   assert.equal(result.subcategory, "Elektronik");
   assert.equal(result.compatibility, "Derbi D50B0, Minarelli AM6");
   assert.equal(result.variants[0].image, "https://images.example.com/product.jpg");
+  assert.deepEqual(result.variants[0].images, ["https://images.example.com/product.jpg"]);
+});
+
+test("accepts optional prices and validates variant image galleries and year ranges", () => {
+  const result = validateProduct({
+    ...product,
+    yearFrom: 2018,
+    yearTo: 2024,
+    variants: [{
+      ...product.variants[0],
+      price: 0,
+      images: ["/images/relais.jpeg", "https://images.example.com/angle.jpg"]
+    }, {
+      sku: "SPEC-TEST-2",
+      name: "Unbepreiste Variante",
+      price: null,
+      stock: 0,
+      lowStock: 3,
+      images: []
+    }]
+  });
+  assert.equal(result.yearFrom, 2018);
+  assert.equal(result.yearTo, 2024);
+  assert.equal(result.variants[0].priceCents, 0);
+  assert.deepEqual(result.variants[0].images, ["/images/relais.jpeg", "https://images.example.com/angle.jpg"]);
+  assert.equal(result.variants[1].priceCents, null);
+  assert.deepEqual(result.variants[1].images, []);
+  assert.throws(() => validateProduct({
+    ...product,
+    variants: [{ ...product.variants[0], images: Array(9).fill("/images/relais.jpeg") }]
+  }), /höchstens 8 Produktbilder/);
+  assert.throws(() => validateProduct({
+    ...product,
+    variants: Array.from({ length: 2 }, (_, index) => ({
+      ...product.variants[0],
+      sku: `SPEC-TEST-${index + 1}`,
+      images: Array(8).fill(`data:image/jpeg;base64,${"A".repeat(299900)}`)
+    }))
+  }), /Produktbilder sind zusammen zu groß/);
+  assert.throws(() => validateProduct({ ...product, yearFrom: 2025, yearTo: 2024 }), /nicht nach/);
 });
 
 test("preserves safe description formatting and paragraph breaks", () => {

@@ -9,11 +9,16 @@ const existingRow = {
   subcategory: "Cooling",
   description: "Updated description",
   compatibility: "AM6",
+  yearFrom: 2018,
+  yearTo: 2024,
+  yearsProvided: true,
   priceCents: 1590,
   compareAtCents: 1990,
   stock: 7,
   active: true,
-  image: "https://images.example.com/updated.jpg"
+  image: "https://images.example.com/updated.jpg",
+  images: ["https://images.example.com/updated.jpg", "https://images.example.com/side.jpg"],
+  imagesProvided: true
 };
 const newRow = {
   ...existingRow,
@@ -47,10 +52,12 @@ test("upserts existing SKUs and creates new products transactionally", async () 
   assert.deepEqual(result, { updated: 1, created: 1, total: 2 });
   assert.equal(pool.statements[0].sql, "BEGIN");
   assert.ok(pool.statements.some(({ sql, values }) =>
-    sql.startsWith("UPDATE products") && values[6] === "product-existing"
+    sql.startsWith("UPDATE products") && values[5] === true && values[6] === 2018 &&
+    values[7] === 2024 && values[9] === "product-existing"
   ));
   assert.ok(pool.statements.some(({ sql, values }) =>
-    sql.startsWith("UPDATE product_variants") && values[0] === 1590 && values[2] === 7
+    sql.startsWith("UPDATE product_variants") && values[0] === 1590 && values[2] === 7 &&
+    values[5] === true && values[6] === JSON.stringify(existingRow.images) && values[7] === "SKU-EXISTING"
   ));
   assert.ok(pool.statements.some(({ sql, values }) =>
     sql.startsWith("INSERT INTO products") && values[1] === "New part" && values[4] === "Cooling"
@@ -59,6 +66,25 @@ test("upserts existing SKUs and creates new products transactionally", async () 
     sql.startsWith("INSERT INTO product_variants") && values[0] === "SKU-NEW" && values[5] === false
   ));
   assert.equal(pool.statements.at(-1).sql, "COMMIT");
+});
+
+test("keeps existing year ranges and gallery images when importing an older workbook", async () => {
+  const legacyRow = { ...existingRow, yearsProvided: false, imagesProvided: false };
+  const pool = fakePool([{
+    sku: "SKU-EXISTING",
+    product_id: "product-existing",
+    year_from: 2017,
+    year_to: 2022,
+    images: ["/images/old.jpg", "/images/detail.jpg"],
+    image: "/images/old.jpg"
+  }]);
+  await importCatalogRows(pool, [legacyRow]);
+  const productUpdate = pool.statements.find(({ sql }) => sql.startsWith("UPDATE products"));
+  const variantUpdate = pool.statements.find(({ sql }) => sql.startsWith("UPDATE product_variants"));
+  assert.equal(productUpdate.values[5], false);
+  assert.equal(variantUpdate.values[5], false);
+  assert.match(productUpdate.sql, /CASE WHEN \$6 THEN \$7 ELSE year_from END/);
+  assert.match(variantUpdate.sql, /CASE WHEN \$6 THEN \$7::jsonb/);
 });
 
 test("rolls the whole import back if a database write fails", async () => {

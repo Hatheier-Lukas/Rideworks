@@ -27,8 +27,9 @@ export default async function handler(req, res) {
   try {
     const pool = getPool();
     const result = await pool.query(`
-      SELECT p.category, p.subcategory, p.name, p.description, p.compatibility, p.active,
-             v.sku, v.price_cents, v.compare_at_cents, v.stock, v.active AS variant_active, v.image
+      SELECT p.category, p.subcategory, p.name, p.description, p.compatibility,
+             p.year_from, p.year_to, p.active, v.sku, v.price_cents, v.compare_at_cents,
+             v.stock, v.active AS variant_active, v.image, v.images
       FROM products p
       JOIN product_variants v ON v.product_id = p.id
       ORDER BY p.name, v.name
@@ -40,11 +41,14 @@ export default async function handler(req, res) {
       name: row.name,
       description: row.description,
       compatibility: row.compatibility,
+      yearFrom: row.year_from,
+      yearTo: row.year_to,
       priceCents: row.price_cents,
       compareAtCents: row.compare_at_cents,
       stock: row.stock,
       active: row.active && row.variant_active,
-      image: row.image
+      image: row.image,
+      images: Array.isArray(row.images) && row.images.length ? row.images : (row.image ? [row.image] : [])
     })));
     res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
     res.setHeader("Content-Disposition", 'attachment; filename="Rideworks_Artikelkatalog.xlsx"');

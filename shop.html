@@ -196,8 +196,18 @@ dialog h2{font:700 1.8rem/1 "Barlow Condensed",sans-serif;margin:0 0 1rem}
 label{display:grid;gap:.25rem;font-weight:500;font-size:.9rem;margin-bottom:.7rem}
 input,textarea{width:100%;font:inherit;padding:.55rem .7rem;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}
 .vrow{display:grid;grid-template-columns:1fr 130px;gap:.6rem;padding:.8rem .8rem .3rem;border:1px solid var(--line);border-radius:6px;margin-bottom:.6rem}
-.vrow .pick,.vrow .rm,.vrow .prev,.vrow .sku{grid-column:1/-1}
-.prev{width:72px;height:72px;object-fit:contain;background:#fff;border:1px solid var(--line);border-radius:6px;margin-bottom:.5rem}
+.vrow .pick,.vrow .sku,.image-list{grid-column:1/-1}
+.image-list{display:flex;flex-wrap:wrap;gap:.6rem}
+.variant-image{display:grid;gap:.25rem;justify-items:center}
+.variant-image img{width:72px;height:72px;object-fit:contain;background:#fff;border:1px solid var(--line);border-radius:6px}
+.variant-image-actions{display:flex;gap:.2rem}
+.variant-image-actions button{padding:.2rem .4rem}
+.product-gallery{display:grid;gap:.6rem;padding:.6rem}
+.product-gallery-main{width:100%;height:min(55vh,520px);object-fit:contain;background:#fff;border-radius:6px}
+.product-gallery-thumbs{display:flex;gap:.5rem;overflow-x:auto}
+.product-gallery-thumbs button{flex:0 0 64px;padding:.2rem;background:var(--surface);border:1px solid var(--line);border-radius:6px}
+.product-gallery-thumbs button[aria-pressed="true"]{border:2px solid var(--amber)}
+.product-gallery-thumbs img{width:56px;height:56px;object-fit:contain;background:#fff}
 .rm{justify-self:start;margin-bottom:.5rem}
 .tech-editor{border:1px solid var(--line);border-radius:6px;padding:.8rem;margin:1.2rem 0}
 .tech-editor legend{font-weight:700;padding:0 .35rem}
@@ -444,6 +454,7 @@ input,textarea{width:100%;font:inherit;padding:.55rem .7rem;border:1px solid var
   <h2 id="at">Produkt hinzufügen</h2>
   <label>Produktname<input id="pn" autocomplete="off"></label>
   <label>Beschreibung<textarea id="pd" rows="8" maxlength="2000" aria-describedby="descriptionHelp"></textarea></label>
+  <label>Kompatibilität / Motoren<input id="compatibility" maxlength="500" placeholder="z. B. Minarelli AM6, Derbi D50B0"></label>
   <p id="descriptionHelp" class="muted">Schreibe den Text selbst und markiere Überschriften, wichtige Wörter und Stichpunkte mit den Werkzeugen.</p>
   <div class="description-tools" role="toolbar" aria-label="Beschreibung formatieren">
     <button class="ghost" type="button" data-description-format="bold"><strong>Fett</strong></button>
@@ -458,6 +469,8 @@ input,textarea{width:100%;font:inherit;padding:.55rem .7rem;border:1px solid var
     <p>Diese Werte erscheinen in der technischen Produkttabelle. Artikelnummer, Variante und Passform werden über die Varianten- und Fahrzeugfelder gepflegt.</p>
     <div class="tech-grid">
       <label>Marke / Hersteller<input id="brand" maxlength="100"></label>
+      <label>Baujahr von<input id="yearFrom" type="number" min="1900" max="2100" step="1"></label>
+      <label>Baujahr bis<input id="yearTo" type="number" min="1900" max="2100" step="1"></label>
       <label>Produkttyp<input id="techType" maxlength="200"></label>
       <label>Tuningbereich<input id="techArea" maxlength="200"></label>
       <label>Homologation / E-Prüfzeichen<input id="techHomologation" maxlength="200"></label>
@@ -511,6 +524,7 @@ input,textarea{width:100%;font:inherit;padding:.55rem .7rem;border:1px solid var
   <h2 id="mt">Mein Moped</h2>
   <p>Wähle dein Moped, dann zeigen wir nur passende Produkte.</p>
   <div class="opts" id="mopList" role="group" aria-label="Moped wählen"></div>
+  <label>Baujahr (optional)<input id="mopedYear" type="number" min="1900" max="2100" step="1" inputmode="numeric" placeholder="z. B. 2019"></label>
   <div id="newMop" hidden style="margin-top:1rem"><label>Moped hinzufügen (Admin)<input id="nm" autocomplete="off" placeholder="z. B. Beta RR 50 Racing"></label><button class="ghost" id="nmAdd" type="button">Moped speichern</button></div>
   <div class="acts"><button class="ghost" id="mAll" type="button">Alle Produkte zeigen</button><button class="ghost" id="mClose" type="button">Schließen</button></div>
 </dialog>
@@ -689,10 +703,11 @@ const TECHNICAL_META={
   "chain-brush":{type:"Kettenreinigungsbürste",area:"Pflege / Wartung"},
   "tie-down-straps":{type:"Spanngurte",area:"Transport / Ladungssicherung"}
 };
-let remote=[],customMop=[],sel={},cart=[],db=null,admin=false,backupOnly=false,localWritable=false,moped="",checkoutKey="",browseCategory="Alle";
+let remote=[],customMop=[],sel={},selectedImageBySku={},cart=[],db=null,admin=false,backupOnly=false,localWritable=false,moped="",mopedYear="",checkoutKey="",browseCategory="Alle";
 const mopeds=()=>[...MOPEDS,...customMop];
 const store=(k,v,sess)=>{try{const s=sess?sessionStorage:localStorage;v?s.setItem(k,v):s.removeItem(k);}catch{}};
 try{moped=localStorage.getItem("moped")||"";}catch{}
+try{const value=localStorage.getItem("mopedYear")||"";if(value&&Number.isInteger(Number(value))&&Number(value)>=1900&&Number(value)<=2100)mopedYear=value;}catch{}
 const all=()=>{const m=new Map(SEED.map(p=>[p.id,p]));remote.forEach(p=>m.set(p.id,p));return[...m.values()].filter(p=>!p.deleted);};
 
 const browseCategoryFor=p=>{
@@ -710,20 +725,23 @@ const browseCategoryFor=p=>{
   }[p.id]||"Optik & Zubehör");
 };
 const shown=()=>all()
-  .filter(p=>p.fitmentConfirmed===false||!moped||(p.fits||["*"]).some(f=>f==="*"||f===moped))
+  .filter(p=>(p.fitmentConfirmed===false||!moped||(p.fits||["*"]).some(f=>f==="*"||f===moped))&&
+    (!mopedYear||(p.yearFrom==null&&p.yearTo==null)||((p.yearFrom==null||Number(mopedYear)>=p.yearFrom)&&(p.yearTo==null||Number(mopedYear)<=p.yearTo))))
   .filter(p=>browseCategory==="Alle"||browseCategoryFor(p)===browseCategory);
 function render(){
   const list=shown(),mn=(mopeds().find(m=>m[0]===moped)||[])[1];
   drawMops();
+  $("#mopedYear").value=mopedYear;
   document.querySelectorAll("[data-category]").forEach(button=>{
     button.setAttribute("aria-pressed",String(button.dataset.category===browseCategory));
   });
-  $("#mopBtn").textContent=mn?"Mein Moped: "+mn:"Mein Moped wählen";
-  $("#fbar").hidden=!moped;
-  $("#ftxt").textContent=`Passende Produkte für ${mn||"dein Moped"}: ${list.length}`;
+  $("#mopBtn").textContent=(mn?"Mein Moped: "+mn:"Mein Moped wählen")+(mopedYear?` · ${mopedYear}`:"");
+  $("#fbar").hidden=!moped&&!mopedYear;
+  $("#ftxt").textContent=`Passende Produkte${mn?` für ${mn}`:""}${mopedYear?` im Baujahr ${mopedYear}`:""}: ${list.length}`;
   $("#grid").innerHTML=!list.length?`<p>${browseCategory==="Alle"?"Für dieses Moped gibt es noch keine Produkte.":`In „${esc(browseCategory)}“ wurden keine passenden Produkte gefunden.`}</p>`:list.map(p=>{
-    const many=p.variants.length>1,prices=p.variants.filter(x=>x.active!==false&&Number.isFinite(x.price)).map(x=>x.price),lo=prices.length?Math.min(...prices):null,pre=prices.length&&p.variants.some(x=>x.active!==false&&x.price!==lo)?"ab ":"";
-    return `<article class="card"><div class="tile"><img src="${esc(src(p.variants[0].img||p.variants[0].image))}" alt="${esc(p.name)}" loading="lazy"></div><div class="cardinfo"><h3><button class="open" data-open="${esc(p.id)}">${esc(p.name)}</button></h3><span class="price">${p.active!==false&&lo!==null?pre+eur(lo):"Preis folgt"}</span><small>${p.active===false||lo===null?"Noch nicht bestellbar":many?`${p.variants.length} Optionen`:""}</small>${admin?`<button class="ghost card-edit" type="button" data-edit="${esc(p.id)}">Bearbeiten</button>`:""}</div></article>`;
+    const many=p.variants.length>1,prices=p.variants.filter(x=>Number.isFinite(x.price)).map(x=>x.price),lo=prices.length?Math.min(...prices):null,pre=prices.length&&p.variants.some(x=>Number.isFinite(x.price)&&x.price!==lo)?"ab ":"";
+    const firstImages=p.variants[0].images||[p.variants[0].img||p.variants[0].image||""];
+    return `<article class="card"><div class="tile"><img src="${esc(src(firstImages[0]))}" alt="${esc(p.name)}" loading="lazy"></div><div class="cardinfo"><h3><button class="open" data-open="${esc(p.id)}">${esc(p.name)}</button></h3><span class="price">${lo!==null?pre+eur(lo):"Preis nicht eingetragen"}</span><small>${p.active===false||!p.variants.some(x=>x.active!==false&&Number.isFinite(x.price))?"Noch nicht bestellbar":many?`${p.variants.length} Optionen`:""}</small>${admin?`<button class="ghost card-edit" type="button" data-edit="${esc(p.id)}">Bearbeiten</button>`:""}</div></article>`;
   }).join("");
   $("#feat").innerHTML=[...$("#grid").querySelectorAll(".card")].slice(0,4).map(c=>c.outerHTML).join("");
 }
@@ -866,16 +884,22 @@ function paintProd(){
     :available[0]?.index??0;
   sel[p.id]=i;
   const v=p.variants[i],many=p.variants.length>1;
-  $("#pimg").innerHTML=`<img src="${esc(src(v.img||v.image))}" alt="${esc(p.name+(many?" – "+v.name:""))}">`;
+  const images=(Array.isArray(v.images)&&v.images.length?v.images:[v.img||v.image||""]).filter(Boolean);
+  const imageKey=v.sku||`${p.id}-${i}`;
+  const imageIndex=Math.min(selectedImageBySku[imageKey]||0,Math.max(images.length-1,0));
+  selectedImageBySku[imageKey]=imageIndex;
+  $("#pimg").innerHTML=`<div class="product-gallery"><img class="product-gallery-main" src="${esc(src(images[imageIndex]))}" alt="${esc(p.name+(many?" – "+v.name:""))}">${images.length>1?`<div class="product-gallery-thumbs" role="group" aria-label="Produktbilder">${images.map((image,index)=>`<button type="button" data-gallery-image="${index}" aria-pressed="${index===imageIndex}" aria-label="Produktbild ${index+1}"><img src="${esc(src(image))}" alt=""></button>`).join("")}</div>`:""}</div>`;
   $("#pt").textContent=p.name;$("#ptext").innerHTML=renderProductDescription(p.description||p.desc||"");
   $("#popts").hidden=!many;
-  $("#popts").innerHTML=p.variants.map((x,j)=>`<button class="chip" type="button" aria-pressed="${j===i}" data-i="${j}">${esc(x.name)}${x.active!==false&&Number.isFinite(x.price)?x.stock===0?" – Ausverkauft":` (${eur(x.price)})`:" – Preis folgt"}</button>`).join("");
-  $("#pprice").textContent=p.active!==false&&v.active!==false&&Number.isFinite(v.price)?eur(v.price):"Preis folgt";
+  $("#popts").innerHTML=p.variants.map((x,j)=>`<button class="chip" type="button" aria-pressed="${j===i}" data-i="${j}">${esc(x.name)}${Number.isFinite(x.price)?` (${eur(x.price)})${x.active===false?" – Derzeit nicht verfügbar":x.stock===0?" – Ausverkauft":""}`:" – Preis nicht eingetragen"}</button>`).join("");
+  $("#pprice").textContent=Number.isFinite(v.price)?eur(v.price):"Preis nicht eingetragen";
   $("#padd").disabled=p.active===false||v.active===false||!Number.isFinite(v.price)||v.stock===0;
   $("#padd").textContent=v.stock===0?"Ausverkauft":$("#padd").disabled?"Noch nicht verfügbar":"In den Warenkorb";
   $("#padm").hidden=!admin;
   const f=p.fits||["*"];
-  $("#pfit").textContent=p.compatibility?`Kompatibilität laut Katalog: ${p.compatibility} – bitte vor Bestellung prüfen.`:p.fitmentConfirmed===false?"Fahrzeug-Kompatibilität nicht bestätigt – bitte vor Bestellung prüfen.":f.includes("*")?"Passt für alle Mopeds":"Passt für: "+f.map(x=>(mopeds().find(m=>m[0]===x)||[,x])[1]).join(", ");
+  const fitText=p.compatibility?`Kompatibilität laut Katalog: ${p.compatibility} – bitte vor Bestellung prüfen.`:p.fitmentConfirmed===false?"Fahrzeug-Kompatibilität nicht bestätigt – bitte vor Bestellung prüfen.":f.includes("*")?"Passt für alle Mopeds":"Passt für: "+f.map(x=>(mopeds().find(m=>m[0]===x)||[,x])[1]).join(", ");
+  const yearText=p.yearFrom!=null||p.yearTo!=null?` Baujahre: ${p.yearFrom??"ab"}–${p.yearTo??"heute"}.`:"";
+  $("#pfit").textContent=fitText+yearText;
   const showRelayContent=p.id==="relais";
   $("#relayDetails").hidden=false;
   $("#relayDetails").classList.toggle("relay-details--table-only",!showRelayContent);
@@ -906,6 +930,7 @@ function paintProd(){
   paymentItem.textContent="Zahlung: Vorkasse oder Bar bei Abholung";
   trust.append(availabilityItem,returnsItem,paymentItem);
 }
+$("#pimg").onclick=e=>{const button=e.target.closest("button[data-gallery-image]");if(!button||!cur)return;const p=all().find(item=>item.id===cur),index=sel[cur]||0,v=p?.variants[index];if(!v)return;selectedImageBySku[v.sku||`${p.id}-${index}`]=Number(button.dataset.galleryImage);paintProd();};
 $("#popts").onclick=e=>{const b=e.target.closest("button[data-i]");if(!b)return;sel[cur]=+b.dataset.i;paintProd();$("#popts").querySelector(`[data-i="${b.dataset.i}"]`)?.focus();};
 $("#padd").onclick=()=>addCart(cur);
 $("#pclose").onclick=()=>{location.hash="#shop";};
@@ -975,14 +1000,46 @@ $("#coSend").onclick=async()=>{
   finally{btn.disabled=false;}
 };
 
-const shrink=f=>new Promise((ok,no)=>{const u=URL.createObjectURL(f),i=new Image();i.onload=()=>{const s=Math.min(1,480/Math.max(i.width,i.height)),c=document.createElement("canvas");c.width=Math.round(i.width*s);c.height=Math.round(i.height*s);const x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,c.width,c.height);x.drawImage(i,0,0,c.width,c.height);URL.revokeObjectURL(u);ok(c.toDataURL("image/jpeg",.72));};i.onerror=no;i.src=u;});
+const shrink=f=>new Promise((ok,no)=>{const u=URL.createObjectURL(f),i=new Image();i.onload=()=>{const s=Math.min(1,480/Math.max(i.width,i.height)),c=document.createElement("canvas");c.width=Math.round(i.width*s);c.height=Math.round(i.height*s);const x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,c.width,c.height);x.drawImage(i,0,0,c.width,c.height);URL.revokeObjectURL(u);ok(c.toDataURL("image/jpeg",.72));};i.onerror=()=>{URL.revokeObjectURL(u);no(new Error("Bild konnte nicht geladen werden."));};i.src=u;});
 const err=t=>$("#err").textContent=t||"";
+function variantImages(row){try{const images=JSON.parse(row.dataset.images||"[]");return Array.isArray(images)?images:[];}catch{return[];}}
+function setVariantImages(row,images){row.dataset.images=JSON.stringify(images);renderVariantImages(row);}
+function renderVariantImages(row){
+  const list=row.querySelector(".image-list");list.replaceChildren();
+  variantImages(row).forEach((image,index)=>{
+    const item=document.createElement("div");item.className="variant-image";
+    const preview=document.createElement("img");preview.src=src(image);preview.alt=`Produktbild ${index+1}`;
+    const actions=document.createElement("div");actions.className="variant-image-actions";
+    [["up","↑","Nach oben"],["down","↓","Nach unten"],["remove","×","Bild entfernen"]].forEach(([action,label,title])=>{
+      const button=document.createElement("button");button.type="button";button.className="ghost";button.dataset.imageAction=action;button.dataset.index=String(index);button.title=title;button.setAttribute("aria-label",title);button.textContent=label;
+      if((action==="up"&&index===0)||(action==="down"&&index===variantImages(row).length-1))button.disabled=true;
+      actions.append(button);
+    });
+    item.append(preview,actions);list.append(item);
+  });
+}
 function vrow(v){
   const d=document.createElement("div");d.className="vrow";
-  d.innerHTML=`<label class="sku">Artikel-Nr. / SKU<input class="vs" maxlength="80" autocomplete="off"></label><label>Variante<input class="vn" autocomplete="off" placeholder="z. B. Schwarz"></label><label>Preis in €<input class="vp" type="number" min="0" step="0.01" inputmode="decimal"></label><label class="pick">Bild dieser Variante<input class="vi" type="file" accept="image/*"></label><img class="prev" alt="Vorschau" hidden><button class="ghost rm" type="button">Variante entfernen</button>`;
-  d.querySelector(".vi").onchange=async e=>{const f=e.target.files[0];if(!f)return;try{d.dataset.img=await shrink(f);const im=d.querySelector(".prev");im.src=d.dataset.img;im.hidden=false;err();}catch{err("Das Bild konnte nicht gelesen werden.");}};
+  d.innerHTML=`<label class="sku">Artikel-Nr. / SKU<input class="vs" maxlength="80" autocomplete="off"></label><label>Variante<input class="vn" autocomplete="off" placeholder="z. B. Schwarz"></label><label>Preis in € (optional)<input class="vp" type="number" min="0" step="0.01" inputmode="decimal"></label><label class="pick">Bilder dieser Variante hinzufügen<input class="vi" type="file" accept="image/jpeg,image/png,image/webp" multiple><small>Bis zu 8 Bilder; Reihenfolge über die Pfeile ändern.</small></label><div class="image-list" aria-label="Variantenbilder"></div><button class="ghost rm" type="button">Variante entfernen</button>`;
+  d.querySelector(".vi").onchange=async e=>{
+    const files=[...e.target.files];e.target.value="";
+    if(!files.length)return;
+    const current=variantImages(d);
+    if(current.length+files.length>8){err("Pro Variante sind höchstens 8 Bilder erlaubt.");return;}
+    if(files.some(file=>!["image/jpeg","image/png","image/webp"].includes(file.type))){err("Bitte JPG-, PNG- oder WebP-Bilder auswählen.");return;}
+    try{setVariantImages(d,[...current,...await Promise.all(files.map(shrink))]);err();}
+    catch{err("Mindestens ein Bild konnte nicht gelesen werden.");}
+  };
+  d.querySelector(".image-list").onclick=e=>{
+    const button=e.target.closest("button[data-image-action]");if(!button)return;
+    const images=variantImages(d),index=Number(button.dataset.index),action=button.dataset.imageAction;
+    if(action==="remove")images.splice(index,1);
+    else{const next=action==="up"?index-1:index+1;if(next<0||next>=images.length)return;[images[index],images[next]]=[images[next],images[index]];}
+    setVariantImages(d,images);
+  };
   d.querySelector(".rm").onclick=()=>{if($("#vrows").children.length>1)d.remove();};
-  if(v){d.querySelector(".vs").value=v.sku||"";d.querySelector(".vn").value=v.name;d.querySelector(".vp").value=v.price;if(v.img||v.image){d.dataset.img=v.img||v.image;const im=d.querySelector(".prev");im.src=src(d.dataset.img);im.hidden=false;}}
+  if(v){d.querySelector(".vs").value=v.sku||"";d.querySelector(".vn").value=v.name;d.querySelector(".vp").value=v.price??"";setVariantImages(d,Array.isArray(v.images)&&v.images.length?v.images:(v.img||v.image?[v.img||v.image]:[]));}
+  else setVariantImages(d,[]);
   $("#vrows").append(d);
 }
 function technicalExtraRow(spec={}){
@@ -1000,7 +1057,7 @@ async function put(id,data){
   const response=await fetch("/api/products",{
     method:remote.some(x=>x.id===id)?"PUT":"POST",
     headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({id,name:data.name,description:data.desc,category:existing?.category||"",subcategory:existing?.subcategory||"",compatibility:existing?.compatibility||"",brand:data.brand,technicalDetails:data.technicalDetails,active:true,fits:data.fits,
+    body:JSON.stringify({id,name:data.name,description:data.desc,category:existing?.category||"",subcategory:existing?.subcategory||"",compatibility:data.compatibility,yearFrom:data.yearFrom,yearTo:data.yearTo,brand:data.brand,technicalDetails:data.technicalDetails,active:true,fits:data.fits,
       variants:data.variants.map((variant,index)=>{
         const previous=existing?.variants.find(item=>item.sku===variant.sku)||existing?.variants[index];
         return {
@@ -1012,7 +1069,8 @@ async function put(id,data){
         stock:previous?.stock??0,
         lowStock:previous?.lowStock??3,
         active:previous?.active!==false,
-        image:variant.img||"",
+        image:variant.images[0]||"",
+        images:variant.images,
         deliveryTime:previous?.deliveryTime||""
       };})
     })
@@ -1024,10 +1082,10 @@ async function put(id,data){
     const sku=variant.sku||previous?.sku||`RW-${id.toUpperCase().replace(/[^A-Z0-9]/g,"").slice(0,24)}-${index+1}`;
     return {...previous,sku,name:variant.name,price:variant.price,compareAtPrice:previous?.compareAtPrice??null,
       stock:previous?.stock??0,lowStock:previous?.lowStock??3,active:previous?.active!==false,
-      img:variant.img||"",image:variant.img||"",deliveryTime:previous?.deliveryTime||""};
+      img:variant.images[0]||"",image:variant.images[0]||"",images:variant.images,deliveryTime:previous?.deliveryTime||""};
   });
   remote=[...remote.filter(x=>x.id!==id),{...existing,id,remote:1,name:data.name,description:data.desc,desc:data.desc,
-    category:existing?.category||"",subcategory:existing?.subcategory||"",compatibility:existing?.compatibility||"",brand:data.brand,technicalDetails:data.technicalDetails,active:true,fits:data.fits,variants}];
+    category:existing?.category||"",subcategory:existing?.subcategory||"",compatibility:data.compatibility,yearFrom:data.yearFrom||null,yearTo:data.yearTo||null,brand:data.brand,technicalDetails:data.technicalDetails,active:true,fits:data.fits,variants}];
   render();
   if(cur===id&&location.hash.startsWith("#product/"))paintProd();
   toast(result.notice||result.backupWarning||(result.localOnly?"Nur lokal gespeichert.":"Produkt dauerhaft gespeichert."));
@@ -1037,6 +1095,9 @@ function openForm(p){
   editId=p?p.id:null;
   $("#at").textContent=p?"Produkt bearbeiten":"Produkt hinzufügen";
   $("#pn").value=p?p.name:"";$("#pd").value=p?p.description||p.desc||"":"";
+  $("#compatibility").value=p?.compatibility||"";
+  $("#yearFrom").value=p?.yearFrom??"";
+  $("#yearTo").value=p?.yearTo??"";
   updateDescriptionPreview();
   const technical=technicalValues(p||{},p?.variants?.[sel[p.id]||0]||p?.variants?.[0]);
   $("#brand").value=technical.brand;
@@ -1103,10 +1164,14 @@ $("#addTechRow").onclick=()=>technicalExtraRow();
 $("#cancel").onclick=()=>$("#addDlg").close();
 $("#save").onclick=async()=>{
   const name=$("#pn").value.trim();
-  const variants=[...$("#vrows").children].map(r=>({sku:r.querySelector(".vs").value.trim(),name:r.querySelector(".vn").value.trim(),price:parseFloat(r.querySelector(".vp").value),img:r.dataset.img||""}));
+  const variants=[...$("#vrows").children].map(r=>{const price=r.querySelector(".vp").value.trim();const images=variantImages(r);return{sku:r.querySelector(".vs").value.trim(),name:r.querySelector(".vn").value.trim(),price:price===""?null:Number(price),images};});
   if(!name)return err("Gib dem Produkt einen Namen.");
   if(variants.some(v=>!v.name))return err("Jede Variante braucht einen Namen.");
-  if(variants.some(v=>!Number.isFinite(v.price)||v.price<0))return err("Jede Variante braucht einen Preis.");
+  if(variants.some(v=>v.price!==null&&(!Number.isFinite(v.price)||v.price<0)))return err("Ein Variantenpreis ist ungültig.");
+  const yearFrom=$("#yearFrom").value.trim(),yearTo=$("#yearTo").value.trim();
+  if((yearFrom&&!Number.isInteger(Number(yearFrom)))||(yearTo&&!Number.isInteger(Number(yearTo)))||
+    (yearFrom&&(Number(yearFrom)<1900||Number(yearFrom)>2100))||(yearTo&&(Number(yearTo)<1900||Number(yearTo)>2100))||
+    (yearFrom&&yearTo&&Number(yearFrom)>Number(yearTo)))return err("Bitte einen gültigen Baujahrbereich zwischen 1900 und 2100 eintragen.");
   const fits=[...document.querySelectorAll("#fits input:checked")].map(i=>i.value);
   if(!fits.length)return err("Wähle mindestens ein Moped oder „Universal“.");
   const extra=[...$("#techExtraRows").children].map(row=>({
@@ -1116,7 +1181,7 @@ $("#save").onclick=async()=>{
   if(extra.some(spec=>!spec.label||!spec.value))return err("Jede zusätzliche Tabellenzeile braucht Merkmal und Wert.");
   if(backupOnly&&!localWritable)return err("PostgreSQL ist nicht verfügbar. Das lokale Backup ist schreibgeschützt. Prüfe DATABASE_URL und führe die Datenbankmigrationen aus, dann lade den Shop neu.");
   const old=editId&&all().find(x=>x.id===editId),id=editId||"p"+Date.now().toString(36);
-  const prod={name,desc:$("#pd").value.trim(),brand:$("#brand").value.trim(),variants:variants.map((variant,index)=>{
+  const prod={name,desc:$("#pd").value.trim(),compatibility:$("#compatibility").value.trim(),yearFrom:yearFrom?Number(yearFrom):null,yearTo:yearTo?Number(yearTo):null,brand:$("#brand").value.trim(),variants:variants.map((variant,index)=>{
     const previous=old?.variants.find(item=>item.sku===variant.sku)||old?.variants[index];
     return {...variant,previousSku:previous&&previous.sku!==variant.sku?previous.sku:""};
   }),fits,created:old?.created||Date.now(),
@@ -1132,7 +1197,8 @@ $("#save").onclick=async()=>{
   $("#addDlg").close();
 };
 
-const valid=p=>p&&(p.deleted||(typeof p.name==="string"&&Array.isArray(p.variants)&&p.variants.length&&p.variants.every(v=>v&&Number.isFinite(v.price))));
+const valid=p=>p&&(p.deleted||(typeof p.name==="string"&&Array.isArray(p.variants)&&p.variants.length&&p.variants.every(v=>v&&
+  (v.price==null||Number.isFinite(v.price))&&Array.isArray(v.images||[]))));
 async function refreshAdmin(){
   try{
     const r=await fetch("/api/auth/session",{cache:"no-store"});
@@ -1164,8 +1230,8 @@ $("#adminLoginForm").onsubmit=async e=>{
   }catch(error){$("#lerr").textContent=error.message||"Anmeldung fehlgeschlagen.";}
   finally{button.disabled=false;}
 };
-function drawMops(){const h=mopeds().map(([id,n])=>`<button class="chip" aria-pressed="${id===moped}" data-m="${esc(id)}">${esc(n)}</button>`).join("");$("#mopList").innerHTML=h;$("#startMops").innerHTML=h;}
-function pickMop(id){moped=id;store("moped",id);render();}
+function drawMops(){const h=mopeds().map(([id,n])=>`<button class="chip" type="button" aria-pressed="${id===moped}" data-m="${esc(id)}">${esc(n)}</button>`).join("");$("#mopList").innerHTML=h;$("#startMops").innerHTML=h;}
+function pickMop(id){moped=id;if(!id){mopedYear="";store("mopedYear","");}store("moped",id);render();}
 document.querySelectorAll(".category-filter").forEach(group=>group.addEventListener("click",event=>{
   const button=event.target.closest("button[data-category]");
   if(!button)return;
@@ -1177,6 +1243,11 @@ $("#mopBtn").onclick=()=>{drawMops();$("#newMop").hidden=!admin;$("#mopDlg").sho
 $("#mopList").onclick=e=>{const b=e.target.closest("button[data-m]");if(!b)return;pickMop(b.dataset.m);$("#mopDlg").close();};
 $("#mAll").onclick=()=>{pickMop("");$("#mopDlg").close();};
 $("#fclear").onclick=()=>pickMop("");
+$("#mopedYear").onchange=()=>{
+  const value=$("#mopedYear").value.trim();
+  if(value&&(Number(value)<1900||Number(value)>2100||!Number.isInteger(Number(value)))){toast("Bitte ein Baujahr zwischen 1900 und 2100 eingeben.");$("#mopedYear").value=mopedYear;return;}
+  mopedYear=value;store("mopedYear",value);render();
+};
 $("#mClose").onclick=()=>$("#mopDlg").close();
 $("#nmAdd").onclick=async()=>{const n=$("#nm").value.trim();if(!n)return;const id="m"+Date.now().toString(36);try{if(db)await db.collection("mopeds").doc(id).set({name:n,created:Date.now()});else customMop.push([id,n]);$("#nm").value="";drawMops();render();}catch{toast("Speichern nicht erlaubt. Nur der Besitzer der Seite kann Mopeds hinzufügen.");}};
 $("#startMops").onclick=e=>{const b=e.target.closest("button[data-m]");if(b){pickMop(b.dataset.m);location.hash="#shop";}};
@@ -1202,7 +1273,7 @@ async function loadCatalog(){
     if(r.ok&&Array.isArray(catalog.products)){
       localWritable=Boolean(catalog.localWritable);
       backupOnly=Boolean(catalog.backupOnly||(catalog.persistent===false&&!localWritable));
-      remote=catalog.products.map(p=>({id:p.id,remote:1,...p,desc:p.description||p.desc,variants:(p.variants||[]).map(v=>({name:v.name,sku:v.sku,price:v.price==null?null:Number(v.price),active:v.active!==false,img:v.image||v.img||"",stock:v.stock,lowStock:v.lowStock,deliveryTime:v.deliveryTime}))}));
+      remote=catalog.products.map(p=>({id:p.id,remote:1,...p,desc:p.description||p.desc,variants:(p.variants||[]).map(v=>({name:v.name,sku:v.sku,price:v.price==null?null:Number(v.price),active:v.active!==false,img:v.images?.[0]||v.image||v.img||"",image:v.images?.[0]||v.image||v.img||"",images:Array.isArray(v.images)&&v.images.length?v.images:(v.image||v.img?[v.image||v.img]:[]),stock:v.stock,lowStock:v.lowStock,deliveryTime:v.deliveryTime}))}));
       render();
       $("#addBtn").hidden=!admin;
       if(location.hash.startsWith("#product/"))route();

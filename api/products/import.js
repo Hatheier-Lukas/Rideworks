@@ -62,7 +62,7 @@ export default async function handler(req, res) {
     }
     console.error("Excel-Katalog konnte nicht importiert werden:", error.code || "catalog_import_error");
     return res.status(503).json({
-      error: "Katalogimport fehlgeschlagen. Prüfe, ob die Datenbankmigration 004_excel_catalog_fields.sql angewendet wurde."
+      error: "Katalogimport fehlgeschlagen. Prüfe, ob alle Datenbankmigrationen angewendet wurden."
     });
   }
 }

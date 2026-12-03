@@ -120,6 +120,11 @@ async function handleApi(req, res, url) {
             lowStock: Number.isInteger(variant.lowStock) ? variant.lowStock : 3,
             active: current ? row.active : variant.active !== false,
             image: current ? row.image : variant.image || variant.img || "",
+            images: current
+              ? row.imagesProvided === false
+                ? (row.image ? [row.image, ...(variant.images || (variant.image || variant.img ? [variant.image || variant.img] : [])).slice(1)] : variant.images || (variant.image || variant.img ? [variant.image || variant.img] : []))
+                : row.images
+              : variant.images || (variant.image || variant.img ? [variant.image || variant.img] : []),
             deliveryTime: variant.deliveryTime || ""
           };
         });
@@ -133,6 +138,7 @@ async function handleApi(req, res, url) {
             lowStock: 3,
             active: row.active,
             image: row.image,
+            images: row.images,
             deliveryTime: ""
           });
         }
@@ -143,6 +149,8 @@ async function handleApi(req, res, url) {
           category: row.category,
           subcategory: row.subcategory,
           compatibility: row.compatibility,
+          yearFrom: existing && row.yearsProvided === false ? existing.yearFrom : row.yearFrom,
+          yearTo: existing && row.yearsProvided === false ? existing.yearTo : row.yearTo,
           brand: existing?.brand || "",
           technicalDetails: existing?.technicalDetails || {},
           fits: existing?.fits || [],
@@ -192,7 +200,10 @@ async function handleApi(req, res, url) {
         compareAtCents: variant.compareAtPrice == null ? null : Math.round(Number(variant.compareAtPrice) * 100),
         stock: variant.stock ?? 0,
         active: product.active !== false && variant.active !== false,
-        image: variant.image || variant.img || ""
+        yearFrom: product.yearFrom ?? null,
+        yearTo: product.yearTo ?? null,
+        image: variant.image || variant.images?.[0] || variant.img || "",
+        images: variant.images || (variant.image || variant.img ? [variant.image || variant.img] : [])
       })));
       const workbook = createCatalogWorkbook(rows);
       res.writeHead(200, {

@@ -5,7 +5,8 @@ import { createCatalogWorkbook, parseCatalogWorkbook } from "../lib/xlsx-catalog
 
 const headers = [
   "Artikelnummer", "Hauptkategorie", "Unterkategorie", "Produktname", "Kurzbeschreibung",
-  "Kompatibilität", "Preis_EUR", "UVP_EUR", "Lagerbestand", "Aktiv", "Bild_URL"
+  "Kompatibilität", "Baujahre", "Preis_EUR", "UVP_EUR", "Lagerbestand", "Aktiv", "Bild_URL",
+  "Weitere_Bilder_URL"
 ];
 
 function workbookBuffer(rows, sheetName = "Produkte") {
@@ -17,7 +18,9 @@ function workbookBuffer(rows, sheetName = "Produkte") {
 test("parses the Produkte worksheet and maps catalog fields with localized numbers", () => {
   const result = parseCatalogWorkbook(workbookBuffer([[
     "00123", "Motor & Kühlung", "Temperatur", "Digital Thermometer", "Für 50 ccm",
-    "AM6, D50B0", "1.234,50", "1.499,00", "12", "JA", "https://images.example.com/item.jpg"
+    "AM6, D50B0", "2018–2024", "1.234,50", "1.499,00", "12", "JA",
+    "https://images.example.com/item.jpg",
+    "https://images.example.com/side.jpg|https://images.example.com/back.jpg"
   ]]));
   assert.deepEqual(result, [{
     sku: "00123",
@@ -26,11 +29,20 @@ test("parses the Produkte worksheet and maps catalog fields with localized numbe
     name: "Digital Thermometer",
     description: "Für 50 ccm",
     compatibility: "AM6, D50B0",
+    yearFrom: 2018,
+    yearTo: 2024,
+    yearsProvided: true,
     priceCents: 123450,
     compareAtCents: 149900,
     stock: 12,
     active: true,
     image: "https://images.example.com/item.jpg",
+    images: [
+      "https://images.example.com/item.jpg",
+      "https://images.example.com/side.jpg",
+      "https://images.example.com/back.jpg"
+    ],
+    imagesProvided: true,
     rowNumber: 2
   }]);
 });
@@ -46,11 +58,11 @@ test("requires the named worksheet and every mapped column", () => {
 });
 
 test("rejects duplicate SKUs, invalid values, formulas, and non-HTTPS image URLs", () => {
-  const valid = ["SKU-1", "Motor", "Temperatur", "Thermometer", "", "", 10, "", 3, "JA", ""];
+  const valid = ["SKU-1", "Motor", "Temperatur", "Thermometer", "", "", "", 10, "", 3, "JA", "", ""];
   assert.throws(() => parseCatalogWorkbook(workbookBuffer([valid, valid])), /Artikelnummer „SKU-1“ ist .*doppelt/);
-  assert.throws(() => parseCatalogWorkbook(workbookBuffer([["SKU-2", "Motor", "", "Part", "", "", "x", "", 0, "JA", ""]])), /Preis_EUR ist ungültig/);
-  assert.throws(() => parseCatalogWorkbook(workbookBuffer([["SKU-2", "Motor", "", "Part", "", "", 10, "", 0, "yes", ""]])), /Aktiv muss/);
-  assert.throws(() => parseCatalogWorkbook(workbookBuffer([["SKU-2", "Motor", "", "Part", "", "", 10, "", 0, "JA", "http://images.example.com/item.jpg"]])), /HTTPS-Adresse/);
+  assert.throws(() => parseCatalogWorkbook(workbookBuffer([["SKU-2", "Motor", "", "Part", "", "", "", "x", "", 0, "JA", "", ""]])), /Preis_EUR ist ungültig/);
+  assert.throws(() => parseCatalogWorkbook(workbookBuffer([["SKU-2", "Motor", "", "Part", "", "", "", 10, "", 0, "yes", "", ""]])), /Aktiv muss/);
+  assert.throws(() => parseCatalogWorkbook(workbookBuffer([["SKU-2", "Motor", "", "Part", "", "", "", 10, "", 0, "JA", "http://images.example.com/item.jpg", ""]])), /HTTPS-Adresse/);
 
   const workbook = XLSX.utils.book_new();
   const sheet = XLSX.utils.aoa_to_sheet([headers, valid]);
@@ -83,4 +95,21 @@ test("exports an import-compatible workbook with the expected worksheet", () => 
   assert.equal(row.priceCents, 1290);
   assert.equal(row.active, false);
   assert.equal(row.compatibility, "Vor Bestellung prüfen");
+  assert.deepEqual(row.images, []);
+});
+
+test("accepts legacy workbooks without optional Baujahre and additional image columns", () => {
+  const legacyHeaders = headers.filter((header) => !["Baujahre", "Weitere_Bilder_URL"].includes(header));
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([
+    legacyHeaders,
+    ["SKU-LEGACY", "Motor", "", "Old item", "", "", 5.25, "", 2, "JA", "/images/relais.jpeg"]
+  ]), "Produkte");
+  const [row] = parseCatalogWorkbook(XLSX.write(workbook, { type: "buffer", bookType: "xlsx" }));
+  assert.equal(row.priceCents, 525);
+  assert.equal(row.yearFrom, null);
+  assert.equal(row.yearTo, null);
+  assert.equal(row.yearsProvided, false);
+  assert.deepEqual(row.images, ["/images/relais.jpeg"]);
+  assert.equal(row.imagesProvided, false);
 });

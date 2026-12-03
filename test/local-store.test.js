@@ -44,6 +44,8 @@ test("product, draft, and inventory changes survive store recreation", async () 
         weight: "1,2 kg",
         extra: [{ label: "Material", value: "Aluminium" }]
       },
+      yearFrom: 2018,
+      yearTo: 2024,
       fits: ["*"],
       active: true,
       variants: [{
@@ -55,6 +57,7 @@ test("product, draft, and inventory changes survive store recreation", async () 
         lowStock: 3,
         active: true,
         image: "",
+        images: ["/images/relais.jpeg", "https://images.example.com/side.jpg"],
         deliveryTime: ""
       }]
     });
@@ -70,6 +73,8 @@ test("product, draft, and inventory changes survive store recreation", async () 
         weight: "1,2 kg",
         extra: [{ label: "Material", value: "Aluminium" }]
       },
+      yearFrom: 2018,
+      yearTo: 2024,
       fits: ["*"],
       active: true,
       variants: [{
@@ -82,6 +87,7 @@ test("product, draft, and inventory changes survive store recreation", async () 
         lowStock: 3,
         active: true,
         image: "",
+        images: ["/images/relais.jpeg", "https://images.example.com/side.jpg"],
         deliveryTime: ""
       }]
     });
@@ -111,6 +117,9 @@ test("product, draft, and inventory changes survive store recreation", async () 
     const savedProduct = products.find((product) => product.id === "local-persist-test");
     assert.equal(savedProduct.variants[0].sku, "RW-PERSIST-RENAMED");
     assert.equal(savedProduct.variants[0].stock, 7);
+    assert.equal(savedProduct.yearFrom, 2018);
+    assert.equal(savedProduct.yearTo, 2024);
+    assert.deepEqual(savedProduct.variants[0].images, ["/images/relais.jpeg", "https://images.example.com/side.jpg"]);
     assert.deepEqual(savedProduct.technicalDetails, {
       productType: "Testrad",
       weight: "1,2 kg",

@@ -77,6 +77,38 @@ function validateTechnicalDetails(value) {
   return details;
 }
 
+function validateProductYears(yearFrom, yearTo) {
+  const normalize = (value) => {
+    if (value === undefined || value === null || value === "") return null;
+    const year = Number(value);
+    if (!Number.isInteger(year) || year < 1900 || year > 2100) {
+      throw new Error("Baujahre müssen zwischen 1900 und 2100 liegen.");
+    }
+    return year;
+  };
+  const from = normalize(yearFrom);
+  const to = normalize(yearTo);
+  if (from !== null && to !== null && from > to) {
+    throw new Error("Das erste Baujahr darf nicht nach dem letzten Baujahr liegen.");
+  }
+  return { yearFrom: from, yearTo: to };
+}
+
+function validateVariantImage(value) {
+  const image = typeof value === "string" ? value : "";
+  const isDataImage = /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(image);
+  const isLocalImage = image === "" || /^\/images\/[a-z0-9-]+\.(?:jpe?g|png|webp|svg)$/i.test(image);
+  let isRemoteImage = false;
+  try {
+    const parsed = new URL(image);
+    isRemoteImage = parsed.protocol === "https:" && !parsed.username && !parsed.password;
+  } catch {}
+  if ((!isDataImage && !isLocalImage && !isRemoteImage) || image.length > 300000) {
+    throw new Error("Produktbild muss eine lokale Shop-Datei, HTTPS-Adresse oder ein gültiges Bild unter 300 KB sein.");
+  }
+  return image;
+}
+
 export function validateProduct(body) {
   if (!body || typeof body !== "object") throw new Error("Produktdaten ungültig.");
   const name = cleanText(body.name, 180);
@@ -86,6 +118,7 @@ export function validateProduct(body) {
   const seen = new Set();
   const seenPrevious = new Set();
   const result = [];
+  let totalImageCharacters = 0;
   for (const variant of variants) {
     const sku = cleanText(variant.sku, 80);
     const variantName = cleanText(variant.name, 120);
@@ -97,8 +130,8 @@ export function validateProduct(body) {
     }
     seen.add(sku);
     if (previousSku && previousSku !== sku) seenPrevious.add(previousSku);
-    const price = variant.price === null || variant.price === "" ? null : Number(variant.price);
-    const compareAt = variant.compareAtPrice === null || variant.compareAtPrice === "" ? null : Number(variant.compareAtPrice);
+    const price = variant.price === undefined || variant.price === null || variant.price === "" ? null : Number(variant.price);
+    const compareAt = variant.compareAtPrice === undefined || variant.compareAtPrice === null || variant.compareAtPrice === "" ? null : Number(variant.compareAtPrice);
     if (price !== null && (!Number.isFinite(price) || price < 0 || price > 100000)) {
       throw new Error("Der Variantenpreis ist ungültig.");
     }
@@ -113,17 +146,16 @@ export function validateProduct(body) {
     if (!Number.isInteger(lowStock) || lowStock < 0 || lowStock > 100000) {
       throw new Error("Der Mindestbestand ist ungültig.");
     }
-    const image = typeof variant.image === "string" ? variant.image : "";
-    const isDataImage = /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(image);
-    const isLocalImage = image === "" || /^\/images\/[a-z0-9-]+\.(?:jpe?g|png|webp|svg)$/i.test(image);
-    let isRemoteImage = false;
-    try {
-      const parsed = new URL(image);
-      isRemoteImage = parsed.protocol === "https:" && !parsed.username && !parsed.password;
-    } catch {}
-    if ((!isDataImage && !isLocalImage && !isRemoteImage) || image.length > 300000) {
-      throw new Error("Produktbild muss eine lokale Shop-Datei, HTTPS-Adresse oder ein gültiges Bild unter 300 KB sein.");
+    const rawImages = variant.images === undefined ? [variant.image || ""] : variant.images;
+    if (!Array.isArray(rawImages) || rawImages.length > 8) {
+      throw new Error("Pro Variante sind höchstens 8 Produktbilder erlaubt.");
     }
+    const images = rawImages.map(validateVariantImage).filter(Boolean);
+    totalImageCharacters += images.reduce((total, image) => total + image.length, 0);
+    if (totalImageCharacters > 2_500_000) {
+      throw new Error("Die Produktbilder sind zusammen zu groß. Bitte Bilder verkleinern.");
+    }
+    const image = images[0] || "";
     result.push({
       sku,
       previousSku,
@@ -134,9 +166,11 @@ export function validateProduct(body) {
       lowStock,
       active: variant.active !== false,
       image,
+      images,
       deliveryTime: cleanText(variant.deliveryTime || "", 160)
     });
   }
+  const { yearFrom, yearTo } = validateProductYears(body.yearFrom, body.yearTo);
   return {
     id: cleanText(body.id || "", 100) || `p-${randomUUID()}`,
     name,
@@ -144,6 +178,8 @@ export function validateProduct(body) {
     category: cleanText(body.category || "", 100),
     subcategory: cleanText(body.subcategory || "", 100),
     compatibility: cleanText(body.compatibility || "", 500),
+    yearFrom,
+    yearTo,
     brand: cleanText(body.brand || "", 100),
     technicalDetails: validateTechnicalDetails(body.technicalDetails),
     fits: Array.isArray(body.fits) ? body.fits.map((fit) => cleanText(fit, 100)).filter(Boolean).slice(0, 100) : [],
@@ -172,6 +208,8 @@ export async function dbCatalog(pool) {
       brand: "",
       technicalDetails: product.technicalDetails || {},
       fits: product.fits || [],
+      yearFrom: product.yearFrom ?? null,
+      yearTo: product.yearTo ?? null,
       active: product.active !== false,
       variants: (product.variants || []).map((variant) => ({
         sku: variant.sku,
@@ -182,17 +220,18 @@ export async function dbCatalog(pool) {
         lowStock: 3,
         active: variant.price != null,
         image: variant.img || "",
+        images: Array.isArray(variant.images) ? variant.images : (variant.img ? [variant.img] : []),
         deliveryTime: ""
       }))
     });
   }
   const result = await pool.query(`
     SELECT p.id, p.name, p.description, p.category, p.subcategory, p.compatibility,
-           p.brand, p.technical_details, p.fits, p.active,
+           p.brand, p.technical_details, p.fits, p.year_from, p.year_to, p.active,
            p.created_at, p.updated_at,
            v.sku, v.name AS variant_name, v.price_cents, v.compare_at_cents,
            v.stock, v.low_stock_threshold, v.active AS variant_active,
-           v.image, v.delivery_time
+           v.image, v.images, v.delivery_time
     FROM products p
     LEFT JOIN product_variants v ON v.product_id = p.id
     ORDER BY p.name, v.name
@@ -210,6 +249,8 @@ export async function dbCatalog(pool) {
         brand: row.brand,
         technicalDetails: row.technical_details || {},
         fits: row.fits || [],
+        yearFrom: row.year_from,
+        yearTo: row.year_to,
         fitmentConfirmed: Array.isArray(row.fits) && row.fits.length > 0,
         active: row.active,
         variants: []
@@ -225,6 +266,7 @@ export async function dbCatalog(pool) {
         lowStock: row.low_stock_threshold,
         active: row.variant_active,
         image: row.image,
+        images: Array.isArray(row.images) && row.images.length ? row.images : (row.image ? [row.image] : []),
         deliveryTime: row.delivery_time
       });
     }
@@ -238,16 +280,18 @@ export async function upsertProduct(pool, product) {
     await client.query("BEGIN");
     await client.query(`
       INSERT INTO products
-        (id, name, description, category, subcategory, compatibility, brand, fits, technical_details, active, updated_at)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,now())
+        (id, name, description, category, subcategory, compatibility, brand, fits, technical_details,
+         year_from, year_to, active, updated_at)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11,$12,now())
       ON CONFLICT (id) DO UPDATE SET
         name=EXCLUDED.name, description=EXCLUDED.description, category=EXCLUDED.category,
         subcategory=EXCLUDED.subcategory, compatibility=EXCLUDED.compatibility,
         brand=EXCLUDED.brand, fits=EXCLUDED.fits, technical_details=EXCLUDED.technical_details,
+        year_from=EXCLUDED.year_from, year_to=EXCLUDED.year_to,
         active=EXCLUDED.active, updated_at=now()
     `, [product.id, product.name, product.description, product.category, product.subcategory,
         product.compatibility, product.brand, JSON.stringify(product.fits),
-        JSON.stringify(product.technicalDetails), product.active]);
+        JSON.stringify(product.technicalDetails), product.yearFrom, product.yearTo, product.active]);
 
     const existingVariants = await client.query(
       "SELECT sku, stock, low_stock_threshold FROM product_variants WHERE product_id = $1",
@@ -279,12 +323,12 @@ export async function upsertProduct(pool, product) {
       }
       await client.query(`
         INSERT INTO product_variants
-        (sku, product_id, name, price_cents, compare_at_cents, stock, low_stock_threshold, active, image, delivery_time)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+        (sku, product_id, name, price_cents, compare_at_cents, stock, low_stock_threshold, active, image, images, delivery_time)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11)
       `, [variant.sku, product.id, variant.name, variant.priceCents, variant.compareAtCents,
           existing?.stock ?? variant.stock,
           existing?.low_stock_threshold ?? variant.lowStock,
-          variant.active, variant.image, variant.deliveryTime]);
+          variant.active, variant.image, JSON.stringify(variant.images), variant.deliveryTime]);
     }
     await client.query("COMMIT");
   } catch (error) {
@@ -294,6 +338,14 @@ export async function upsertProduct(pool, product) {
     client.release();
   }
 }
+
+export const config = {
+  api: {
+    bodyParser: {
+      sizeLimit: "4mb"
+    }
+  }
+};
 
 export default async function handler(req, res) {
   if (!["GET", "POST", "PUT", "DELETE"].includes(req.method)) {
